@@ -1,0 +1,40 @@
+databases:
+  - name: qr-restaurant-db
+    plan: free
+    databaseName: qr_restaurant
+    user: qr_restaurant_user
+
+services:
+  - type: web
+    name: qr-restaurant-api
+    runtime: node
+    plan: free
+    buildCommand: npm install --include=dev && npm run build --workspace api
+    startCommand: cd apps/api && npx prisma migrate deploy && npm run start
+    healthCheckPath: /api/health
+    buildFilter:
+      paths:
+        - apps/api/**
+        - package.json
+        - package-lock.json
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: qr-restaurant-db
+          property: connectionString
+      - key: AUTH_SESSION_SECRET
+        generateValue: true
+      - key: WEB_ORIGIN
+        sync: false
+      - key: PUBLIC_WEB_URL
+        sync: false
+      - key: CHAPA_SECRET_KEY
+        sync: false
+      - key: CHAPA_WEBHOOK_SECRET
+        sync: false
+      - key: CHAPA_DEFAULT_EMAIL
+        value: guest@iba.local
+      - key: ENABLE_SANDBOX_PAYMENTS
+        value: "false"
