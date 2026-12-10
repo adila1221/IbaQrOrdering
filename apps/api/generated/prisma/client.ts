@@ -72,6 +72,11 @@ export type MenuCategory = Prisma.MenuCategoryModel
  */
 export type MenuItem = Prisma.MenuItemModel
 /**
+ * Model MenuImage
+ * 
+ */
+export type MenuImage = Prisma.MenuImageModel
+/**
  * Model Order
  * 
  */

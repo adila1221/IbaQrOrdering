@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import "../App.css";
+import DishImage from "../components/DishImage";
 import MenuItemCard from "../components/MenuItemCard";
 import {
   API_URL,
@@ -815,27 +816,29 @@ function CustomerMenu() {
             aria-labelledby="dish-detail-title"
           >
             <div className="dish-detail-image">
-              {selectedItem.imageUrl ? (
-                <img src={selectedItem.imageUrl} alt={selectedItem.name} />
-              ) : (
-                <span className="food-placeholder" aria-hidden="true">
-                  <svg
-                    width="54"
-                    height="54"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M3 17h18" />
-                    <path d="M5 17a7 7 0 0 1 14 0" />
-                    <path d="M12 7V5" />
-                    <path d="M10 5h4" />
-                  </svg>
-                </span>
-              )}
+              <DishImage
+                imageUrl={selectedItem.imageUrl}
+                alt={selectedItem.name}
+                fallback={
+                  <span className="food-placeholder" aria-hidden="true">
+                    <svg
+                      width="54"
+                      height="54"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M3 17h18" />
+                      <path d="M5 17a7 7 0 0 1 14 0" />
+                      <path d="M12 7V5" />
+                      <path d="M10 5h4" />
+                    </svg>
+                  </span>
+                }
+              />
               <button
                 type="button"
                 className="modal-close dish-detail-close"
@@ -991,11 +994,21 @@ function CustomerMenu() {
                 <div className="checkout-items">
                   {cartItems.map((item) => (
                     <div className="checkout-item" key={item.id}>
-                      <div>
-                        <strong>{item.name}</strong>
-                        <span>
-                          {formatPrice(item.priceMinor, currency)} each
-                        </span>
+                      <div className="checkout-item-main">
+                        <div className="checkout-item-thumb">
+                          <DishImage
+                            imageUrl={item.imageUrl}
+                            alt={item.name}
+                            loading="lazy"
+                            fallback={<span aria-hidden="true">🍽️</span>}
+                          />
+                        </div>
+                        <div className="checkout-item-text">
+                          <strong>{item.name}</strong>
+                          <span>
+                            {formatPrice(item.priceMinor, currency)} each
+                          </span>
+                        </div>
                       </div>
                       <div className="quantity-control">
                         <button

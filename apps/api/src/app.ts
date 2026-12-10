@@ -18,6 +18,11 @@ import {
   verifyChapaWebhookSignature,
   type PaymentGatewayConfig,
 } from "./payments.js";
+import {
+  MAX_MENU_IMAGE_BYTES,
+  detectMenuImageMimeType,
+  parseMenuImageUrl,
+} from "./menuImages.js";
 
 export type AppConfig = {
   nodeEnv: string;
@@ -51,38 +56,23 @@ function buildTableMenuUrl(webBaseUrl: string, slug: string, token: string) {
     : `${base}/r/${encodeURIComponent(slug)}?table=${token}`;
 }
 
-/**
- * Validates and normalizes a menu item image URL, allowing empty/null,
- * root-relative paths, or `http:` / `https:` URLs.
- */
-function parseImageUrl(
-  raw: unknown,
-): { ok: true; value: string | null } | { ok: false; error: string } {
-  if (raw === undefined || raw === null) {
-    return { ok: true, value: null };
+const UPLOADED_IMAGE_PREFIX = "/api/public/menu-images/";
+
+async function cleanupUnusedMenuImage(
+  prisma: PrismaClient,
+  imageUrl: string | null | undefined,
+) {
+  if (!imageUrl || !imageUrl.startsWith(UPLOADED_IMAGE_PREFIX)) return;
+  const imageId = imageUrl.slice(UPLOADED_IMAGE_PREFIX.length).trim();
+  if (!imageId || !/^[a-zA-Z0-9_-]+$/.test(imageId)) return;
+
+  const stillUsed = await prisma.menuItem.findFirst({
+    where: { imageUrl },
+    select: { id: true },
+  });
+  if (!stillUsed) {
+    await prisma.menuImage.deleteMany({ where: { id: imageId } });
   }
-  if (typeof raw !== "string") {
-    return { ok: false, error: "Invalid imageUrl" };
-  }
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return { ok: true, value: null };
-  }
-  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
-    return { ok: true, value: trimmed };
-  }
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      return { ok: true, value: trimmed };
-    }
-  } catch {
-    // Fall through to validation error.
-  }
-  return {
-    ok: false,
-    error: "imageUrl must be an http(s) URL or root-relative path",
-  };
 }
 
 export function createApp({
@@ -286,6 +276,73 @@ export function createApp({
     },
   );
 
+  // Admin: upload a menu item photo (raw binary before express.json middleware).
+  app.post(
+    "/api/admin/menu-images",
+    requireAdmin,
+    express.raw({
+      type: [
+        "image/jpeg",
+        "image/jpg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+      ],
+      limit: MAX_MENU_IMAGE_BYTES,
+    }),
+    async (req, res, next) => {
+      try {
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+          res.status(400).json({
+            error:
+              "Please upload a JPEG, PNG, WebP, or GIF image (max 2 MB).",
+          });
+          return;
+        }
+
+        const detectedMime = detectMenuImageMimeType(req.body);
+        if (!detectedMime) {
+          res.status(400).json({
+            error:
+              "Invalid image file. Supported formats are JPEG, PNG, WebP, and GIF.",
+          });
+          return;
+        }
+
+        const restaurant = await getRestaurant();
+        if (!restaurant) {
+          res.status(404).json({ error: "Restaurant not found" });
+          return;
+        }
+
+        const created = await prisma.menuImage.create({
+          data: {
+            restaurantId: restaurant.id,
+            mimeType: detectedMime,
+            data: Uint8Array.from(req.body),
+            sizeBytes: req.body.length,
+          },
+          select: {
+            id: true,
+            mimeType: true,
+            sizeBytes: true,
+          },
+        });
+
+        res.status(201).json({
+          image: {
+            id: created.id,
+            mimeType: created.mimeType,
+            sizeBytes: created.sizeBytes,
+            imageUrl: `${UPLOADED_IMAGE_PREFIX}${created.id}`,
+          },
+        });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
   app.use(express.json({ limit: "1mb" }));
 
   // Health check (verifies DB reachability for Render zero-downtime deploys)
@@ -372,6 +429,36 @@ export function createApp({
 
   app.delete("/api/admin/session", (_req, res) => {
     res.clearCookie(sessionCookieName, cookieOptions).status(204).send();
+  });
+
+  // Public uploaded menu images
+  app.get("/api/public/menu-images/:id", async (req, res, next) => {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!id || id.length > 64 || !/^[a-zA-Z0-9_-]+$/.test(id)) {
+        res.status(404).json({ error: "Image not found" });
+        return;
+      }
+
+      const image = await prisma.menuImage.findUnique({
+        where: { id },
+        select: { mimeType: true, data: true },
+      });
+      if (!image) {
+        res.status(404).json({ error: "Image not found" });
+        return;
+      }
+
+      const buffer = Buffer.from(image.data);
+      res.setHeader("Content-Type", image.mimeType);
+      res.setHeader("Content-Length", String(buffer.length));
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      res.status(200).send(buffer);
+    } catch (error) {
+      next(error);
+    }
   });
 
   // Public menu
@@ -699,7 +786,7 @@ export function createApp({
         return;
       }
 
-      const parsedImage = parseImageUrl(imageUrl);
+      const parsedImage = parseMenuImageUrl(imageUrl, { required: true });
       if (!parsedImage.ok) {
         res.status(400).json({ error: parsedImage.error });
         return;
@@ -836,12 +923,23 @@ export function createApp({
         }
 
         if (imageUrl !== undefined) {
-          const parsedImage = parseImageUrl(imageUrl);
+          const parsedImage = parseMenuImageUrl(imageUrl, { required: true });
           if (!parsedImage.ok) {
             res.status(400).json({ error: parsedImage.error });
             return;
           }
           data.imageUrl = parsedImage.value;
+        } else {
+          const isOnlyAvailabilityToggle =
+            isAvailable !== undefined &&
+            categoryId === undefined &&
+            name === undefined &&
+            description === undefined &&
+            priceMinor === undefined;
+          if (!existing.imageUrl && !isOnlyAvailabilityToggle) {
+            res.status(400).json({ error: "A food picture is required" });
+            return;
+          }
         }
 
         if (isAvailable !== undefined) {
@@ -856,6 +954,14 @@ export function createApp({
           where: { id: existing.id },
           data,
         });
+
+        if (
+          data.imageUrl &&
+          existing.imageUrl &&
+          data.imageUrl !== existing.imageUrl
+        ) {
+          await cleanupUnusedMenuImage(prisma, existing.imageUrl);
+        }
 
         res.json({ item });
       } catch (error) {
@@ -890,6 +996,7 @@ export function createApp({
         }
 
         await prisma.menuItem.delete({ where: { id: existing.id } });
+        await cleanupUnusedMenuImage(prisma, existing.imageUrl);
         res.status(204).send();
       } catch (error) {
         next(error);
@@ -1812,11 +1919,22 @@ export function createApp({
       res: express.Response,
       _next: express.NextFunction,
     ) => {
-      console.error(error);
       if (error instanceof Error && error.message === "CORS origin not allowed") {
         res.status(403).json({ error: "CORS origin not allowed" });
         return;
       }
+      const bodyError = error as { type?: string; status?: number };
+      if (bodyError?.type === "entity.too.large" || bodyError?.status === 413) {
+        res.status(413).json({
+          error: "Uploaded file is too large (maximum 2 MB for food images)",
+        });
+        return;
+      }
+      if (bodyError?.type === "entity.parse.failed" || bodyError?.status === 400) {
+        res.status(400).json({ error: "Invalid request payload" });
+        return;
+      }
+      console.error(error);
       res.status(500).json({ error: "Internal server error" });
     },
   );

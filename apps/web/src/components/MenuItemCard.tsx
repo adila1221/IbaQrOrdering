@@ -1,3 +1,4 @@
+import DishImage from "./DishImage";
 import type { MenuItem } from "../services/api";
 
 type MenuItemCardProps = {
@@ -51,27 +52,30 @@ export default function MenuItemCard({
         }
         aria-label={onSelect ? `View details for ${item.name}` : undefined}
       >
-        {item.imageUrl ? (
-          <img src={item.imageUrl} alt={item.name} loading="lazy" />
-        ) : (
-          <span className="food-placeholder" aria-hidden="true">
-            <svg
-              width="44"
-              height="44"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M3 17h18" />
-              <path d="M5 17a7 7 0 0 1 14 0" />
-              <path d="M12 7V5" />
-              <path d="M10 5h4" />
-            </svg>
-          </span>
-        )}
+        <DishImage
+          imageUrl={item.imageUrl}
+          alt={item.name}
+          loading="lazy"
+          fallback={
+            <span className="food-placeholder" aria-hidden="true">
+              <svg
+                width="44"
+                height="44"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M3 17h18" />
+                <path d="M5 17a7 7 0 0 1 14 0" />
+                <path d="M12 7V5" />
+                <path d="M10 5h4" />
+              </svg>
+            </span>
+          }
+        />
         {!item.isAvailable && (
           <span className="unavailable-label">Sold out</span>
         )}

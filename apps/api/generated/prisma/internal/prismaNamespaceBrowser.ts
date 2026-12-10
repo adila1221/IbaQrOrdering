@@ -57,6 +57,7 @@ export const ModelName = {
   DiningTable: 'DiningTable',
   MenuCategory: 'MenuCategory',
   MenuItem: 'MenuItem',
+  MenuImage: 'MenuImage',
   Order: 'Order',
   OrderItem: 'OrderItem'
 } as const
@@ -155,6 +156,18 @@ export const MenuItemScalarFieldEnum = {
 } as const
 
 export type MenuItemScalarFieldEnum = (typeof MenuItemScalarFieldEnum)[keyof typeof MenuItemScalarFieldEnum]
+
+
+export const MenuImageScalarFieldEnum = {
+  id: 'id',
+  restaurantId: 'restaurantId',
+  mimeType: 'mimeType',
+  data: 'data',
+  sizeBytes: 'sizeBytes',
+  createdAt: 'createdAt'
+} as const
+
+export type MenuImageScalarFieldEnum = (typeof MenuImageScalarFieldEnum)[keyof typeof MenuImageScalarFieldEnum]
 
 
 export const OrderScalarFieldEnum = {

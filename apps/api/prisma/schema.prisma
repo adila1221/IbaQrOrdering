@@ -59,6 +59,7 @@ model Restaurant {
   tables      DiningTable[]
   categories  MenuCategory[]
   menuItems   MenuItem[]
+  menuImages  MenuImage[]
   orders      Order[]
 
   createdAt   DateTime             @default(now())
@@ -144,6 +145,20 @@ model MenuItem {
   updatedAt    DateTime     @updatedAt
 
   @@index([restaurantId, categoryId])
+}
+
+model MenuImage {
+  id           String     @id @default(cuid())
+  restaurantId String
+  mimeType     String
+  data         Bytes
+  sizeBytes    Int
+
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  createdAt    DateTime   @default(now())
+
+  @@index([restaurantId])
 }
 
 model Order {

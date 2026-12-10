@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import "../App.css";
 import AdminSideBar, { type AdminTab } from "../components/AdminSideBar";
+import DishImage from "../components/DishImage";
 import {
   API_URL,
+  HttpError,
   formatPrice,
+  isValidMenuImageInput,
   requestJson,
+  resolveImageUrl,
+  uploadMenuImage,
   type AdminCategory,
   type AdminOrder,
   type DiningTable,
@@ -140,6 +145,10 @@ function AdminDashboard() {
     null,
   );
   const [imagePreviewFailed, setImagePreviewFailed] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [isDragOver, setIsDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [liveConnected, setLiveConnected] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
 
@@ -600,6 +609,9 @@ function AdminDashboard() {
   function openCreateForm() {
     setEditingId(null);
     setImagePreviewFailed(false);
+    setUploadingImage(false);
+    setIsDragOver(false);
+    setFormError("");
     setForm({
       ...emptyForm,
       categoryId: categories[0]?.id || "",
@@ -612,6 +624,9 @@ function AdminDashboard() {
   function openEditForm(item: MenuItem) {
     setEditingId(item.id);
     setImagePreviewFailed(false);
+    setUploadingImage(false);
+    setIsDragOver(false);
+    setFormError("");
     setForm({
       name: item.name,
       description: item.description || "",
@@ -624,16 +639,67 @@ function AdminDashboard() {
     setNotice("");
   }
 
+  async function handleImageFile(file: File) {
+    setFormError("");
+    setImagePreviewFailed(false);
+    setUploadingImage(true);
+    try {
+      const uploadedUrl = await uploadMenuImage(file);
+      setForm((prev) => ({ ...prev, imageUrl: uploadedUrl }));
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 401) {
+        setShowForm(false);
+        setIsAuthenticated(false);
+        setError("Your session expired. Please sign in again.");
+        return;
+      }
+      setFormError(
+        err instanceof Error ? err.message : "Could not upload the photo.",
+      );
+    } finally {
+      setUploadingImage(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    }
+  }
+
   async function saveItem(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
+    setFormError("");
     setError("");
     setNotice("");
 
     const price = Number(form.price);
 
     if (!Number.isFinite(price) || price <= 0) {
-      setError("Enter a valid price greater than zero.");
+      setFormError("Enter a valid price greater than zero.");
+      setSaving(false);
+      return;
+    }
+
+    const trimmedImageUrl = form.imageUrl.trim();
+    if (!trimmedImageUrl) {
+      setFormError(
+        "Every menu item must have a food picture. Upload a photo or paste an image URL.",
+      );
+      setSaving(false);
+      return;
+    }
+
+    if (!isValidMenuImageInput(trimmedImageUrl)) {
+      setFormError(
+        "Enter a valid image URL (https://...) or upload a photo from your device.",
+      );
+      setSaving(false);
+      return;
+    }
+
+    if (imagePreviewFailed) {
+      setFormError(
+        "The selected food picture failed to load. Check the URL or upload a photo.",
+      );
       setSaving(false);
       return;
     }
@@ -643,7 +709,7 @@ function AdminDashboard() {
         name: form.name.trim(),
         description: form.description.trim() || null,
         priceMinor: Math.round(price * 100),
-        imageUrl: form.imageUrl.trim() || null,
+        imageUrl: trimmedImageUrl,
         categoryId: form.categoryId,
       };
 
@@ -665,7 +731,9 @@ function AdminDashboard() {
       setShowForm(false);
       setNotice(editingId ? "Menu item updated." : "Menu item created.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the item.");
+      setFormError(
+        err instanceof Error ? err.message : "Could not save the item.",
+      );
     } finally {
       setSaving(false);
     }
@@ -1008,17 +1076,23 @@ function AdminDashboard() {
                             <td>
                               <div className="admin-food-cell">
                                 <div className="admin-food-thumb">
-                                  {item.imageUrl ? (
-                                    <img src={item.imageUrl} alt="" />
-                                  ) : (
-                                    "🍽️"
-                                  )}
+                                  <DishImage
+                                    imageUrl={item.imageUrl}
+                                    alt={item.name}
+                                    loading="lazy"
+                                    fallback="🍽️"
+                                  />
                                 </div>
                                 <div>
                                   <strong>{item.name}</strong>
                                   <span>
                                     {item.description || "No description"}
                                   </span>
+                                  {!item.imageUrl && (
+                                    <small className="missing-photo-tag">
+                                      Photo required
+                                    </small>
+                                  )}
                                 </div>
                               </div>
                             </td>
@@ -1523,6 +1597,12 @@ function AdminDashboard() {
             </div>
 
             <form onSubmit={saveItem}>
+              {formError && (
+                <div className="admin-alert error modal-inline-alert" role="alert">
+                  <span>{formError}</span>
+                </div>
+              )}
+
               <label>
                 Food name *
                 <input
@@ -1582,28 +1662,124 @@ function AdminDashboard() {
                 />
               </label>
 
-              <label>
-                Image URL (optional)
-                <input
-                  type="url"
-                  value={form.imageUrl}
-                  onChange={(event) => {
-                    setImagePreviewFailed(false);
-                    setForm({ ...form, imageUrl: event.target.value });
-                  }}
-                  placeholder="https://example.com/food.jpg"
-                />
-              </label>
-
-              {form.imageUrl.trim() && !imagePreviewFailed && (
-                <div className="modal-image-preview">
-                  <img
-                    src={form.imageUrl.trim()}
-                    alt="Dish preview"
-                    onError={() => setImagePreviewFailed(true)}
-                  />
+              <div className="image-field-group">
+                <div className="image-field-header">
+                  <span>Food picture *</span>
+                  {form.imageUrl.trim() && (
+                    <button
+                      type="button"
+                      className="image-clear-btn"
+                      disabled={uploadingImage || saving}
+                      onClick={() => {
+                        setForm({ ...form, imageUrl: "" });
+                        setImagePreviewFailed(false);
+                        setFormError("");
+                      }}
+                    >
+                      Clear photo
+                    </button>
+                  )}
                 </div>
-              )}
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  className="sr-only-file-input"
+                  aria-label="Upload food picture"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void handleImageFile(file);
+                  }}
+                />
+
+                <div
+                  className={
+                    isDragOver ? "image-dropzone is-dragover" : "image-dropzone"
+                  }
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    setIsDragOver(true);
+                  }}
+                  onDragLeave={() => setIsDragOver(false)}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    setIsDragOver(false);
+                    const file = event.dataTransfer.files?.[0];
+                    if (file) void handleImageFile(file);
+                  }}
+                >
+                  {form.imageUrl.trim() && !imagePreviewFailed ? (
+                    <div className="modal-image-preview">
+                      <img
+                        key={resolveImageUrl(form.imageUrl.trim())}
+                        src={resolveImageUrl(form.imageUrl.trim())}
+                        alt="Dish preview"
+                        onError={() => setImagePreviewFailed(true)}
+                      />
+                      <div className="modal-image-overlay">
+                        <span className="image-source-pill">
+                          {form.imageUrl
+                            .trim()
+                            .startsWith("/api/public/menu-images/")
+                            ? "Uploaded photo"
+                            : "Image ready"}
+                        </span>
+                        <button
+                          type="button"
+                          className="refresh-button"
+                          disabled={uploadingImage || saving}
+                          onClick={() => fileInputRef.current?.click()}
+                        >
+                          {uploadingImage ? "Uploading..." : "Replace photo"}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="upload-trigger-area"
+                      disabled={uploadingImage || saving}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <span className="upload-icon" aria-hidden="true">
+                        📷
+                      </span>
+                      <strong>
+                        {uploadingImage
+                          ? "Optimizing & uploading photo..."
+                          : "Upload dish photo from device"}
+                      </strong>
+                      <span>
+                        Click or drag &amp; drop · JPG, PNG, WebP, or GIF (max 2
+                        MB)
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                <label className="image-url-sublabel">
+                  Or paste image URL
+                  <input
+                    type="text"
+                    value={form.imageUrl}
+                    disabled={uploadingImage}
+                    onChange={(event) => {
+                      setImagePreviewFailed(false);
+                      setFormError("");
+                      setForm({ ...form, imageUrl: event.target.value });
+                    }}
+                    placeholder="https://example.com/food.jpg"
+                  />
+                </label>
+
+                {form.imageUrl.trim() && imagePreviewFailed && (
+                  <p className="field-error-text" role="alert">
+                    Could not load image from this URL. Check the address or
+                    upload a photo above.
+                  </p>
+                )}
+              </div>
 
               <div className="modal-actions">
                 <button
@@ -1616,13 +1792,15 @@ function AdminDashboard() {
                 <button
                   type="submit"
                   className="admin-primary-button"
-                  disabled={saving}
+                  disabled={saving || uploadingImage}
                 >
                   {saving
                     ? "Saving..."
-                    : editingId
-                      ? "Save changes"
-                      : "Add item"}
+                    : uploadingImage
+                      ? "Uploading photo..."
+                      : editingId
+                        ? "Save changes"
+                        : "Add item"}
                 </button>
               </div>
             </form>

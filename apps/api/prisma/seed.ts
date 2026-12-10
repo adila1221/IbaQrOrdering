@@ -149,30 +149,35 @@ async function main() {
       name: "Doro Wat",
       description: "Traditional Ethiopian spicy chicken stew.",
       priceMinor: 45000,
+      imageUrl: "/images/menu/doro-wat.jpg",
     },
     {
       categoryId: mainDishes.id,
       name: "Tibs",
       description: "Sautéed beef with onions and spices.",
       priceMinor: 38000,
+      imageUrl: "/images/menu/tibs.jpg",
     },
     {
       categoryId: mainDishes.id,
       name: "Shiro",
       description: "Seasoned chickpea stew served with injera.",
       priceMinor: 18000,
+      imageUrl: "/images/menu/shiro.jpg",
     },
     {
       categoryId: mainDishes.id,
       name: "Injera",
       description: "Traditional Ethiopian fermented flatbread.",
       priceMinor: 3000,
+      imageUrl: "/images/menu/injera.jpg",
     },
     {
       categoryId: drinks.id,
       name: "Macchiato",
       description: "Ethiopian-style espresso with milk.",
       priceMinor: 7000,
+      imageUrl: "/images/menu/macchiato.jpg",
     },
   ];
 
@@ -189,6 +194,7 @@ async function main() {
         where: { id: existing.id },
         data: {
           ...item,
+          imageUrl: existing.imageUrl || item.imageUrl,
           isAvailable: true,
         },
       });

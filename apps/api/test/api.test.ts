@@ -25,7 +25,7 @@ function applySelect<T extends RecordAny>(
 }
 
 function createInMemoryPrisma(adminPasswordHash: string) {
-  let idCounter = 1;
+  let idCounter = 100;
   const nextId = (prefix: string) => `${prefix}-${idCounter++}`;
 
   const restaurant = {
@@ -115,7 +115,7 @@ function createInMemoryPrisma(adminPasswordHash: string) {
       name: "Doro Wat",
       description: "Spicy chicken stew",
       priceMinor: 45000,
-      imageUrl: null,
+      imageUrl: "/images/menu/doro-wat.jpg",
       isAvailable: true,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -127,12 +127,21 @@ function createInMemoryPrisma(adminPasswordHash: string) {
       name: "Injera",
       description: "Flatbread",
       priceMinor: 3000,
-      imageUrl: null,
+      imageUrl: "/images/menu/injera.jpg",
       isAvailable: true,
       createdAt: new Date(),
       updatedAt: new Date(),
     },
   ];
+
+  const menuImages: Array<{
+    id: string;
+    restaurantId: string;
+    mimeType: string;
+    data: Uint8Array;
+    sizeBytes: number;
+    createdAt: Date;
+  }> = [];
 
   const orders: Array<{
     id: string;
@@ -416,7 +425,8 @@ function createInMemoryPrisma(adminPasswordHash: string) {
         menuItems.find(
           (i) =>
             (!where.id || i.id === where.id) &&
-            (!where.restaurantId || i.restaurantId === where.restaurantId),
+            (!where.restaurantId || i.restaurantId === where.restaurantId) &&
+            (!where.imageUrl || i.imageUrl === where.imageUrl),
         ) ?? null,
       findMany: async ({ where }: { where: RecordAny }) => {
         const ids = (where.id as { in?: string[] } | undefined)?.in;
@@ -464,6 +474,28 @@ function createInMemoryPrisma(adminPasswordHash: string) {
         const idx = menuItems.findIndex((i) => i.id === where.id);
         const [removed] = menuItems.splice(idx, 1);
         return removed;
+      },
+    },
+    menuImage: {
+      create: async ({ data }: { data: RecordAny }) => {
+        const created = {
+          id: nextId("img"),
+          restaurantId: String(data.restaurantId),
+          mimeType: String(data.mimeType),
+          data: new Uint8Array(data.data as Uint8Array),
+          sizeBytes: Number(data.sizeBytes),
+          createdAt: new Date(),
+        };
+        menuImages.push(created);
+        return created;
+      },
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        menuImages.find((img) => img.id === where.id) ?? null,
+      deleteMany: async ({ where }: { where: { id: string } }) => {
+        const idx = menuImages.findIndex((img) => img.id === where.id);
+        if (idx === -1) return { count: 0 };
+        menuImages.splice(idx, 1);
+        return { count: 1 };
       },
     },
     order: {
@@ -1008,7 +1040,7 @@ test("API integration: Chapa initialization, HMAC webhook verification, and repl
   }
 });
 
-test("API validation: rejects unsafe menu item imageUrl schemes", async () => {
+test("API validation: requires food picture and rejects unsafe imageUrl schemes", async () => {
   const { baseUrl, close } = await startTestServer();
   try {
     const loginRes = await fetch(`${baseUrl}/api/admin/session`, {
@@ -1021,6 +1053,29 @@ test("API validation: rejects unsafe menu item imageUrl schemes", async () => {
     });
     assert.equal(loginRes.status, 200);
     const cookieHeader = loginRes.headers.get("set-cookie")!.split(";")[0];
+
+    const missingCreate = await fetch(`${baseUrl}/api/admin/menu-items`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookieHeader },
+      body: JSON.stringify({
+        categoryId: "cat-1",
+        name: "No Image Dish",
+        priceMinor: 10000,
+      }),
+    });
+    assert.equal(missingCreate.status, 400);
+
+    const blankCreate = await fetch(`${baseUrl}/api/admin/menu-items`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookieHeader },
+      body: JSON.stringify({
+        categoryId: "cat-1",
+        name: "Blank Image Dish",
+        priceMinor: 10000,
+        imageUrl: "   ",
+      }),
+    });
+    assert.equal(blankCreate.status, 400);
 
     const badCreate = await fetch(`${baseUrl}/api/admin/menu-items`, {
       method: "POST",
@@ -1045,6 +1100,186 @@ test("API validation: rejects unsafe menu item imageUrl schemes", async () => {
       }),
     });
     assert.equal(goodCreate.status, 201);
+    const createdBody = (await goodCreate.json()) as { item: { id: string } };
+
+    // Cannot clear imageUrl on update
+    const clearPatch = await fetch(
+      `${baseUrl}/api/admin/menu-items/${createdBody.item.id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookieHeader },
+        body: JSON.stringify({ imageUrl: "" }),
+      },
+    );
+    assert.equal(clearPatch.status, 400);
+
+    // Availability toggle without imageUrl still succeeds
+    const availPatch = await fetch(
+      `${baseUrl}/api/admin/menu-items/${createdBody.item.id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookieHeader },
+        body: JSON.stringify({ isAvailable: false }),
+      },
+    );
+    assert.equal(availPatch.status, 200);
+  } finally {
+    await close();
+  }
+});
+
+test("API integration: upload, serve, attach, and cleanup menu food photos", async () => {
+  const { baseUrl, close } = await startTestServer();
+  try {
+    const validPng = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+      0x49, 0x48, 0x44, 0x52,
+    ]);
+
+    // Unauthenticated upload is rejected
+    const unauthUpload = await fetch(`${baseUrl}/api/admin/menu-images`, {
+      method: "POST",
+      headers: { "Content-Type": "image/png" },
+      body: validPng,
+    });
+    assert.equal(unauthUpload.status, 401);
+
+    const loginRes = await fetch(`${baseUrl}/api/admin/session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "admin@iba.local",
+        password: "Harbor!Lemon92-Mesa",
+      }),
+    });
+    assert.equal(loginRes.status, 200);
+    const cookieHeader = loginRes.headers.get("set-cookie")!.split(";")[0];
+
+    // SVG upload is rejected
+    const svgUpload = await fetch(`${baseUrl}/api/admin/menu-images`, {
+      method: "POST",
+      headers: { "Content-Type": "image/svg+xml", Cookie: cookieHeader },
+      body: '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>',
+    });
+    assert.equal(svgUpload.status, 400);
+
+    // Spoofed PNG magic bytes are rejected
+    const fakePngUpload = await fetch(`${baseUrl}/api/admin/menu-images`, {
+      method: "POST",
+      headers: { "Content-Type": "image/png", Cookie: cookieHeader },
+      body: "not-a-real-png-at-all",
+    });
+    assert.equal(fakePngUpload.status, 400);
+
+    // Oversized image (> 2 MB) returns 413
+    const oversizedUpload = await fetch(`${baseUrl}/api/admin/menu-images`, {
+      method: "POST",
+      headers: { "Content-Type": "image/png", Cookie: cookieHeader },
+      body: Buffer.alloc(2 * 1024 * 1024 + 100),
+    });
+    assert.equal(oversizedUpload.status, 413);
+
+    // Valid PNG upload succeeds
+    const uploadRes = await fetch(`${baseUrl}/api/admin/menu-images`, {
+      method: "POST",
+      headers: { "Content-Type": "image/png", Cookie: cookieHeader },
+      body: validPng,
+    });
+    assert.equal(uploadRes.status, 201);
+    const uploadBody = (await uploadRes.json()) as {
+      image: { id: string; mimeType: string; sizeBytes: number; imageUrl: string };
+    };
+    assert.equal(uploadBody.image.mimeType, "image/png");
+    assert.equal(uploadBody.image.sizeBytes, validPng.length);
+    assert.equal(
+      uploadBody.image.imageUrl,
+      `/api/public/menu-images/${uploadBody.image.id}`,
+    );
+
+    // Public endpoint serves the uploaded image bytes and security headers
+    const fetchImgRes = await fetch(`${baseUrl}${uploadBody.image.imageUrl}`);
+    assert.equal(fetchImgRes.status, 200);
+    assert.equal(fetchImgRes.headers.get("content-type"), "image/png");
+    assert.equal(fetchImgRes.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(
+      fetchImgRes.headers.get("cross-origin-resource-policy"),
+      "cross-origin",
+    );
+    const fetchedBytes = Buffer.from(await fetchImgRes.arrayBuffer());
+    assert.deepEqual(fetchedBytes, validPng);
+
+    // Create menu item with uploaded photo
+    const createItemRes = await fetch(`${baseUrl}/api/admin/menu-items`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookieHeader },
+      body: JSON.stringify({
+        categoryId: "cat-1",
+        name: "Kitfo Special",
+        priceMinor: 52000,
+        imageUrl: uploadBody.image.imageUrl,
+      }),
+    });
+    assert.equal(createItemRes.status, 201);
+    const createdItem = (await createItemRes.json()) as {
+      item: { id: string; imageUrl: string };
+    };
+    assert.equal(createdItem.item.imageUrl, uploadBody.image.imageUrl);
+
+    // Public menu exposes the uploaded food picture URL
+    const publicMenuRes = await fetch(
+      `${baseUrl}/api/public/restaurants/iba/menu`,
+    );
+    assert.equal(publicMenuRes.status, 200);
+    const publicMenuBody = (await publicMenuRes.json()) as {
+      categories: Array<{
+        items: Array<{ id: string; imageUrl: string | null }>;
+      }>;
+    };
+    const kitfoEntry = publicMenuBody.categories
+      .flatMap((c) => c.items)
+      .find((i) => i.id === createdItem.item.id);
+    assert.equal(kitfoEntry?.imageUrl, uploadBody.image.imageUrl);
+
+    // Replacing the dish picture with a new upload cleans up the old image
+    const secondUploadRes = await fetch(`${baseUrl}/api/admin/menu-images`, {
+      method: "POST",
+      headers: { "Content-Type": "image/png", Cookie: cookieHeader },
+      body: validPng,
+    });
+    assert.equal(secondUploadRes.status, 201);
+    const secondUploadBody = (await secondUploadRes.json()) as {
+      image: { imageUrl: string };
+    };
+
+    const replacePatch = await fetch(
+      `${baseUrl}/api/admin/menu-items/${createdItem.item.id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookieHeader },
+        body: JSON.stringify({ imageUrl: secondUploadBody.image.imageUrl }),
+      },
+    );
+    assert.equal(replacePatch.status, 200);
+
+    const oldImgAfterReplace = await fetch(
+      `${baseUrl}${uploadBody.image.imageUrl}`,
+    );
+    assert.equal(oldImgAfterReplace.status, 404);
+
+    // Deleting the menu item cleans up the current uploaded photo
+    const deleteRes = await fetch(
+      `${baseUrl}/api/admin/menu-items/${createdItem.item.id}`,
+      {
+        method: "DELETE",
+        headers: { Cookie: cookieHeader },
+      },
+    );
+    assert.equal(deleteRes.status, 204);
+
+    const afterDeleteImgRes = await fetch(
+      `${baseUrl}${secondUploadBody.image.imageUrl}`,
+    );
+    assert.equal(afterDeleteImgRes.status, 404);
   } finally {
     await close();
   }

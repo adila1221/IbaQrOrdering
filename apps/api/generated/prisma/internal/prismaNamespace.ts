@@ -403,6 +403,7 @@ export const ModelName = {
   DiningTable: 'DiningTable',
   MenuCategory: 'MenuCategory',
   MenuItem: 'MenuItem',
+  MenuImage: 'MenuImage',
   Order: 'Order',
   OrderItem: 'OrderItem'
 } as const
@@ -420,7 +421,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "restaurant" | "user" | "restaurantMembership" | "diningTable" | "menuCategory" | "menuItem" | "order" | "orderItem"
+    modelProps: "restaurant" | "user" | "restaurantMembership" | "diningTable" | "menuCategory" | "menuItem" | "menuImage" | "order" | "orderItem"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -868,6 +869,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    MenuImage: {
+      payload: Prisma.$MenuImagePayload<ExtArgs>
+      fields: Prisma.MenuImageFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.MenuImageFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MenuImagePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.MenuImageFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MenuImagePayload>
+        }
+        findFirst: {
+          args: Prisma.MenuImageFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MenuImagePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.MenuImageFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MenuImagePayload>
+        }
+        findMany: {
+          args: Prisma.MenuImageFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MenuImagePayload>[]
+        }
+        create: {
+          args: Prisma.MenuImageCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MenuImagePayload>
+        }
+        createMany: {
+          args: Prisma.MenuImageCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.MenuImageCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MenuImagePayload>[]
+        }
+        delete: {
+          args: Prisma.MenuImageDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MenuImagePayload>
+        }
+        update: {
+          args: Prisma.MenuImageUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MenuImagePayload>
+        }
+        deleteMany: {
+          args: Prisma.MenuImageDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.MenuImageUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.MenuImageUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MenuImagePayload>[]
+        }
+        upsert: {
+          args: Prisma.MenuImageUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MenuImagePayload>
+        }
+        aggregate: {
+          args: Prisma.MenuImageAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateMenuImage>
+        }
+        groupBy: {
+          args: Prisma.MenuImageGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MenuImageGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.MenuImageCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MenuImageCountAggregateOutputType> | number
+        }
+      }
+    }
     Order: {
       payload: Prisma.$OrderPayload<ExtArgs>
       fields: Prisma.OrderFieldRefs
@@ -1135,6 +1210,18 @@ export const MenuItemScalarFieldEnum = {
 export type MenuItemScalarFieldEnum = (typeof MenuItemScalarFieldEnum)[keyof typeof MenuItemScalarFieldEnum]
 
 
+export const MenuImageScalarFieldEnum = {
+  id: 'id',
+  restaurantId: 'restaurantId',
+  mimeType: 'mimeType',
+  data: 'data',
+  sizeBytes: 'sizeBytes',
+  createdAt: 'createdAt'
+} as const
+
+export type MenuImageScalarFieldEnum = (typeof MenuImageScalarFieldEnum)[keyof typeof MenuImageScalarFieldEnum]
+
+
 export const OrderScalarFieldEnum = {
   id: 'id',
   restaurantId: 'restaurantId',
@@ -1288,6 +1375,20 @@ export type IntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'In
  * Reference to a field of type 'Int[]'
  */
 export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int[]'>
+    
+
+
+/**
+ * Reference to a field of type 'Bytes'
+ */
+export type BytesFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Bytes'>
+    
+
+
+/**
+ * Reference to a field of type 'Bytes[]'
+ */
+export type ListBytesFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Bytes[]'>
     
 
 
@@ -1503,6 +1604,7 @@ export type GlobalOmitConfig = {
   diningTable?: Prisma.DiningTableOmit
   menuCategory?: Prisma.MenuCategoryOmit
   menuItem?: Prisma.MenuItemOmit
+  menuImage?: Prisma.MenuImageOmit
   order?: Prisma.OrderOmit
   orderItem?: Prisma.OrderItemOmit
 }
