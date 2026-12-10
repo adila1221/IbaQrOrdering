@@ -101,7 +101,7 @@ function CustomerMenu() {
         setError(
           err instanceof Error
             ? err.message
-            : "Something went wrong while loading the menu.",
+            : "Something went wrong while loading the menu  .",
         );
       } finally {
         if (!controller.signal.aborted) setLoading(false);
